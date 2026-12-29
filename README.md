@@ -559,17 +559,6 @@ pio device monitor -b 115200
 pio run
 ```
 
-### Pre-Compiled Firmware Binary Artifacts
-After compiling, the ready-to-use binaries are located in the project root:
-* **`WeatherStation_v1.0.8_ESP8266.bin`**:
-  * For ESP8266 NodeMCU v2/v3 boards.
-  * Flashable via USB or via Web UI OTA (`/update`).
-* **`WeatherStation_v1.0.8_ESP32_OTA.bin`**:
-  * Application binary for ESP32-WROOM / DevKitC boards.
-  * Flashable via Web UI OTA (`/update`).
-* **`WeatherStation_v1.0.8_ESP32_MERGED_0x0.bin`**:
-  * Complete unified 4 MB image containing bootloader (`0x1000`), partition table (`0x8000`), `boot_app0` (`0xe000`), and application (`0x10000`).
-  * Flashable to offset `0x0` via **esptool.py** or **Espressif Flash Download Tool** when initializing a fresh ESP32 board.
 ---
 # Donation
 Buy me a coffee
