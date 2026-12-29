@@ -126,7 +126,6 @@ Returns current configuration settings, I2C pin assignments, calibration constan
   "calibration": 0.6314,
   "debounce": 300,
   "dhcp": true,
-  "crash_opt": true,
   "sda": 4,
   "scl": 5,
   "i2c_clk": 100,
@@ -384,7 +383,7 @@ Over-The-Air firmware update endpoint. Accepts binary multipart firmware uploads
 
 ### `GET /api/crash`
 
-**Diagnostic/Test Endpoint**: Intentionally dereferences a `nullptr` to trigger a hardware `StoreProhibited` exception. Used for testing ESP8266 stack trace crash dump collection (`EspSaveCrash`).
+**Diagnostic/Test Endpoint**: Intentionally dereferences a `nullptr` to trigger a hardware `StoreProhibited` exception.
 
 ---
 

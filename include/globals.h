@@ -142,14 +142,8 @@ void clear_logs();
 // --- LED Control ---
 void led_blink_mqtt();
 
-// --- Reboot & Ping ---
+// --- Reboot ---
 void request_reboot();
-String get_ping_device_id();
-bool send_cloud_ping(String event_type, bool verbose_log = false);
-
-// --- Crash Diagnostics ---
-extern bool opt_in_crash_dump;
-void check_and_send_crash_dump();
 
 // --- ENS160 Control ---
 void reset_ens160_baseline();

@@ -1134,14 +1134,6 @@ const char index_html[] PROGMEM = R"rawliteral(
                     </div>
 
                     <div class="panel-section">
-                        <h3><i class="mdi mdi-bug-outline" style="color: var(--primary); margin-right: 6px;"></i> Crash Diagnostics</h3>
-                        <div class="form-group" style="flex-direction: row; justify-content: space-between; align-items: center;">
-                            <label for="conf_crash_opt">Send crash dump (no personal information will be sent):</label>
-                            <input type="checkbox" id="conf_crash_opt" style="width: 20px; height: 20px; margin: 0;">
-                        </div>
-                    </div>
-
-                    <div class="panel-section">
                         <h3><i class="mdi mdi-cloud-upload-outline" style="color: var(--primary); margin-right: 6px;"></i> MQTT Broker</h3>
                         <div class="form-group">
                             <label for="conf_mq">MQTT Server:</label>
@@ -2114,7 +2106,6 @@ R"rawliteral(        }
                     document.getElementById('conf_cal').value = c.calibration;
                     document.getElementById('conf_deb').value = c.debounce;
                     document.getElementById('conf_dhcp').checked = c.dhcp;
-                    document.getElementById('conf_crash_opt').checked = (c.crash_opt !== false);
 
                     document.getElementById('conf_sda').value = c.sda;
                     document.getElementById('conf_scl').value = c.scl;
@@ -2302,7 +2293,6 @@ R"rawliteral(
                 calibration: parseFloat(document.getElementById('conf_cal').value),
                 debounce: parseInt(document.getElementById('conf_deb').value),
                 dhcp: document.getElementById('conf_dhcp').checked,
-                crash_opt: document.getElementById('conf_crash_opt').checked,
                 sda: parseInt(document.getElementById('conf_sda').value),
                 scl: parseInt(document.getElementById('conf_scl').value),
                 i2c_clk: parseInt(document.getElementById('conf_i2c_clk').value),
@@ -2982,11 +2972,6 @@ String execute_console_command(String cmd) {
         return "Sensor pin updated. Reboot to apply (type 'reset').";
     }
 
-    else if (baseCmd == "send_alive") {
-        bool ok = send_cloud_ping("alive", true);
-        return ok ? "Alive ping sent successfully." : "Failed to send alive ping.";
-    }
-
     return "Unknown command. Type 'help' for the list.";
 }
 
@@ -3132,7 +3117,6 @@ void setup_web_server() {
         doc["calibration"] = rain_calibration;
         doc["debounce"] = rain_debounce_ms;
         doc["dhcp"] = use_dhcp;
-        doc["crash_opt"] = opt_in_crash_dump;
         
         doc["sda"] = i2c_sda_pin;
         doc["scl"] = i2c_scl_pin;
@@ -3199,7 +3183,6 @@ void setup_web_server() {
         doc["calibration"] = rain_calibration;
         doc["debounce"] = rain_debounce_ms;
         doc["dhcp"] = use_dhcp;
-        doc["crash_opt"] = opt_in_crash_dump;
 
         doc["sda"] = i2c_sda_pin;
         doc["scl"] = i2c_scl_pin;
@@ -3338,10 +3321,6 @@ void setup_web_server() {
                 use_dhcp = doc["dhcp"].as<bool>();
                 local_prefs.putBool("dhcp", use_dhcp);
                 
-                if (doc["crash_opt"].is<bool>()) {
-                    opt_in_crash_dump = doc["crash_opt"].as<bool>();
-                    local_prefs.putBool("crash_opt", opt_in_crash_dump);
-                }
                 
                 if (!use_dhcp) {
                     String new_ip = doc["ip"] | "";

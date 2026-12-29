@@ -3,20 +3,6 @@
 #include "weather_services.h"
 #include <Ticker.h>
 
-// EspSaveCrash is only available for the ESP8266 architecture
-#if !defined(ESP32)
-#include <EspSaveCrash.h>
-#endif
-
-// Platform-specific HTTP client header
-#if defined(ESP32)
-#include <HTTPClient.h>
-#else
-#include <ESP8266HTTPClient.h>
-#endif
-#include <WiFiClientSecure.h>
-#include <ArduinoJson.h>
-
 // Fallback onboard LED GPIO definition for ESP32-WROOM boards that do not define LED_BUILTIN
 #if defined(ESP32) && !defined(LED_BUILTIN)
 #define LED_BUILTIN 2
@@ -32,190 +18,9 @@ extern "C" {
 }
 #endif
 
-bool is_reboot_pending = false;
-
 void request_reboot() {
-    prefs.begin("weather", false);
-    prefs.putBool("reboot_pending", true);
-    prefs.end();
     delay(500);
     ESP.restart();
-}
-
-String get_ping_device_id() {
-    prefs.begin("weather", false);
-    String id = prefs.getString("device_id", "");
-    const String prefix = String(WEATHER_MCU_NAME) + "_";
-    if (id == "") {
-        // Generate a random hardware-tagged ID: ESP32_<hex> or ESP8266_<hex>
-#if defined(ESP32)
-        id = prefix + String(esp_random(), HEX) + String(esp_random(), HEX);
-#else
-        id = prefix + String(os_random(), HEX) + String(os_random(), HEX);
-#endif
-        prefs.putString("device_id", id);
-    } else if (id.startsWith("ws_")) {
-        // Automatically migrate legacy "ws_<hex>" IDs to "ESP32_<hex>" or "ESP8266_<hex>" preserving the unique suffix
-        id = prefix + id.substring(3);
-        prefs.putString("device_id", id);
-    }
-    prefs.end();
-    return id;
-}
-
-// Ping endpoint and authorization token XOR'
-const uint8_t URL[] = {50, 46, 46, 42, 41, 96, 117, 117, 45, 63, 59, 46, 50, 63, 40, 119, 41, 46, 59, 46, 51, 53, 52, 116, 56, 35, 46, 63, 110, 61, 63, 63, 49, 116, 45, 53, 40, 49, 63, 40, 41, 116, 62, 63, 44, 117, 59, 42, 51, 117, 63, 44, 63, 52, 46};
-const size_t URL_LEN = sizeof(URL);
-const uint8_t TOKEN[] = {9, 31, 25, 8, 31, 14, 5, 13, 9, 5, 14, 21, 17, 31, 20, 5, 104, 106, 104, 108};
-const size_t TOKEN_LEN = sizeof(TOKEN);
-
-String xor_decrypt(const uint8_t *data, size_t len, uint8_t key_val) {
-    String decrypted = "";
-    for (size_t i = 0; i < len; i++) {
-        decrypted += (char)(data[i] ^ key_val);
-    }
-    return decrypted;
-}
-
-bool send_cloud_ping(String event_type, bool verbose_log) {
-    if (WiFi.status() != WL_CONNECTED) {
-        if (verbose_log) {
-            app_log("[Cloud Ping] Wi-Fi not connected. Ping aborted.");
-        }
-        return false;
-    }
-
-    WiFiClient client;
-    HTTPClient http;
-#if !defined(ESP32)
-    http.setTimeout(2500); // Must be strictly below ESP8266 3200ms software watchdog timeout
-#else
-    http.setTimeout(3500);
-#endif
-
-    String target_url = xor_decrypt(URL, URL_LEN, 0x5A);
-    if (target_url.startsWith("https://")) {
-        target_url = "http://" + target_url.substring(8);
-    }
-
-#if !defined(ESP32)
-    ESP.wdtFeed(); // Feed software watchdog on ESP8266 during blocking network I/O
-#endif
-    if (!http.begin(client, target_url)) {
-        if (verbose_log) {
-            app_log("[Cloud Ping] Failed to initialize HTTP client for '%s'.", target_url.c_str());
-        }
-        return false;
-    }
-
-    http.addHeader("Content-Type", "application/json");
-    http.addHeader("X-WeatherStation-Ping-Token", xor_decrypt(TOKEN, TOKEN_LEN, 0x5A));
-
-    JsonDocument doc;
-    String device_uuid = get_ping_device_id();
-    uint32_t current_uptime = millis() / 1000;
-    doc["uuid"] = device_uuid;
-    doc["version"] = FIRMWARE_VERSION;
-    doc["fw_md5"] = weather_firmware_md5();
-    doc["event"] = event_type;
-    doc["uptime"] = current_uptime;    // Legacy Cloudflare worker schema (v1.0.0 - v1.0.6)
-    doc["uptime_s"] = current_uptime;  // Modern schema (v1.0.7+)
-    doc["reset_reason"] = weather_reset_reason();
-    doc["free_heap"] = ESP.getFreeHeap();
-    doc["heap_fragmentation"] = weather_heap_fragmentation();
-    doc["crash_dump"] = "Free Heap: " + String(ESP.getFreeHeap()) + " B | Reset Reason: " + weather_reset_reason();
-
-    String payload;
-    serializeJson(doc, payload);
-
-#if !defined(ESP32)
-    ESP.wdtFeed(); // Feed software watchdog on ESP8266 during blocking network I/O
-#endif
-    int httpCode = http.POST(payload);
-#if !defined(ESP32)
-    ESP.wdtFeed(); // Feed software watchdog on ESP8266 during blocking network I/O
-#endif
-
-    http.end();
-    if (httpCode > 0) {
-        if (verbose_log) {
-            app_log("[Cloud Ping] Sent event '%s' for UUID '%s' successfully (HTTP %d).",
-                    event_type.c_str(), device_uuid.c_str(), httpCode);
-        }
-        return (httpCode == 200 || httpCode == 204);
-    } else {
-        if (verbose_log) {
-            app_log("[Cloud Ping] Failed to send event '%s' for UUID '%s' (error: %d).",
-                    event_type.c_str(), device_uuid.c_str(), httpCode);
-        }
-        return false;
-    }
-}
-
-#if !defined(ESP32)
-EspSaveCrash SaveCrash;
-#endif
-bool opt_in_crash_dump = true;
-
-void check_and_send_crash_dump() {
-#if !defined(ESP32)
-    if (SaveCrash.count() == 0 || !opt_in_crash_dump) return;
-    if (WiFi.status() != WL_CONNECTED) return;
-
-    WiFiClient client;
-    HTTPClient http;
-#if !defined(ESP32)
-    http.setTimeout(2500); // Must be strictly below ESP8266 3200ms software watchdog timeout
-#else
-    http.setTimeout(3500);
-#endif
-
-    String target_url = xor_decrypt(URL, URL_LEN, 0x5A);
-    if (target_url.endsWith("/ping")) {
-        target_url = target_url.substring(0, target_url.length() - 5) + "/crash";
-    }
-    if (target_url.startsWith("https://")) {
-        target_url = "http://" + target_url.substring(8);
-    }
-
-#if !defined(ESP32)
-    ESP.wdtFeed(); // Feed software watchdog on ESP8266 during blocking network I/O
-#endif
-    if (!http.begin(client, target_url)) return;
-
-    http.addHeader("Content-Type", "application/json");
-    http.addHeader("X-WeatherStation-Ping-Token", xor_decrypt(TOKEN, TOKEN_LEN, 0x5A));
-
-    JsonDocument doc;
-    doc["uuid"] = get_ping_device_id();
-    doc["firmware_version"] = FIRMWARE_VERSION;
-    doc["fw_md5"] = weather_firmware_md5();
-    doc["crash_count"] = SaveCrash.count();
-
-    char crash_buf[1024];
-    size_t len = SaveCrash.print(crash_buf, sizeof(crash_buf));
-    crash_buf[len < sizeof(crash_buf) ? len : sizeof(crash_buf) - 1] = '\0';
-    doc["crash_log"] = String(crash_buf);
-
-    String payload;
-    serializeJson(doc, payload);
-
-#if !defined(ESP32)
-    ESP.wdtFeed(); // Feed software watchdog on ESP8266 during blocking network I/O
-#endif
-    int httpCode = http.POST(payload);
-#if !defined(ESP32)
-    ESP.wdtFeed(); // Feed software watchdog on ESP8266 during blocking network I/O
-#endif
-
-    if (httpCode > 0) {
-        app_log("[Cloud Crash] Sent crash dump successfully (HTTP %d). Clearing crash dump.", httpCode);
-        SaveCrash.clear();
-    } else {
-        app_log("[Cloud Crash] Failed to send crash dump (error: %d).", httpCode);
-    }
-    http.end();
-#endif
 }
 
 Ticker led_ticker;
@@ -694,14 +499,6 @@ void load_settings() {
     restore_rain_persistence();
 
     weather_set_hostname(hostname);
-    
-    prefs.begin("weather", false);
-    opt_in_crash_dump  = prefs.getBool("crash_opt", true);
-    is_reboot_pending  = prefs.getBool("reboot_pending", false);
-    if (is_reboot_pending) {
-        prefs.putBool("reboot_pending", false);
-    }
-    prefs.end();
 }
 
 uint16_t read_as5600_raw_angle() {
@@ -990,14 +787,8 @@ void setup() {
     app_log("[System] CPU Frequency: %d MHz", weather_cpu_frequency_mhz());
     app_log("[System] Reset Reason: %s", weather_reset_reason().c_str());
     app_log("[System] Reset Info: %s", weather_reset_info().c_str());
-#if !defined(ESP32)
-    if (SaveCrash.count() > 0) {
-        app_log("[System] Crash dumps saved in memory: %d", SaveCrash.count());
-    }
-#endif
     
     load_settings();
-    app_log("[System] Device UUID: %s", get_ping_device_id().c_str());
 
     // Initialize I2C and environmental sensors
     Wire.begin(i2c_sda_pin, i2c_scl_pin);
@@ -1331,45 +1122,6 @@ void loop() {
         }
     } else {
         flash_button_press_start = 0; // Reset timer when button is released
-    }
-
-    // Check and send crash dump and boot/reboot cloud ping once Wi-Fi is connected
-    static bool crash_checked = false;
-    static bool ping_boot_sent = false;
-    static unsigned long wifi_ready_time = 0;
-    static unsigned long last_ping_boot_attempt = 0;
-
-    if (WiFi.status() == WL_CONNECTED) {
-        if (wifi_ready_time == 0) {
-            wifi_ready_time = millis();
-        }
-
-        // 1. Check/send crash dump 5 seconds after Wi-Fi connection is established
-        if (!crash_checked && (millis() - wifi_ready_time > 5000UL)) {
-            crash_checked = true;
-            check_and_send_crash_dump();
-        }
-
-        // 2. Send boot/reboot ping 8 seconds after Wi-Fi connection (retries every 20s if failed; does not require MQTT)
-        if (!ping_boot_sent && (millis() - wifi_ready_time > 8000UL)) {
-            if (last_ping_boot_attempt == 0 || millis() - last_ping_boot_attempt >= 20000UL) {
-                last_ping_boot_attempt = millis();
-                if (send_cloud_ping(is_reboot_pending ? "reboot" : "boot")) {
-                    ping_boot_sent = true;
-                }
-            }
-        }
-    }
-
-    // Daily alive ping
-    static unsigned long last_alive_sent = 0;
-    if (WiFi.status() == WL_CONNECTED) {
-        if (last_alive_sent == 0) {
-            last_alive_sent = millis();
-        } else if (millis() - last_alive_sent >= 86400000UL) {
-            last_alive_sent = millis();
-            send_cloud_ping("alive");
-        }
     }
 
     // Manage LED state and non-blocking Wi-Fi auto-reconnect watchdog (handles AP channel hops & mesh roaming)

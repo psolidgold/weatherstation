@@ -291,9 +291,6 @@ Every field on the **Settings** page is detailed below:
 - **Primary / Secondary DNS**: Domain Name System servers (default: `8.8.8.8` / `8.8.4.4`).
 - **NTP Server**: Network Time Protocol server for clock synchronization (default: `pool.ntp.org`).
 
-### 🩺 Crash Diagnostics
-- **Send crash dump**: Enables automated diagnostic crash reports upon system panic or unexpected watchdog resets.
-
 ### 📡 MQTT Broker
 - **MQTT Server / Port**: IP address or hostname and port of your MQTT broker (e.g., Home Assistant Mosquitto on `192.168.1.50:1883`).
 - **MQTT User / Password**: Authentication credentials.
